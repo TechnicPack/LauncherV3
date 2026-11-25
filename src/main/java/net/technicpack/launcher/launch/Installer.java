@@ -54,15 +54,14 @@ import net.technicpack.launchercore.progress.ExecutionProgressListener;
 import net.technicpack.launchercore.progress.ExecutionProgressListeners;
 import net.technicpack.launchercore.util.DownloadListener;
 import net.technicpack.launchercore.util.LaunchAction;
+import net.technicpack.minecraftcore.install.ExtractedFilesManifest;
 import net.technicpack.minecraftcore.install.processor.ProcessorCompressorDetector;
 import net.technicpack.minecraftcore.launch.LaunchOptions;
 import net.technicpack.minecraftcore.launch.MinecraftLauncher;
 import net.technicpack.minecraftcore.mojang.version.IMinecraftVersionInfo;
 import net.technicpack.minecraftcore.mojang.version.MinecraftVersionInfoBuilder;
 import net.technicpack.minecraftcore.mojang.version.builder.FileMinecraftVersionInfoBuilder;
-import net.technicpack.minecraftcore.mojang.version.builder.MinecraftVersionInfoRetriever;
 import net.technicpack.minecraftcore.mojang.version.builder.retrievers.HttpMinecraftVersionInfoRetriever;
-import net.technicpack.minecraftcore.mojang.version.builder.retrievers.ZipMinecraftVersionInfoRetriever;
 import net.technicpack.minecraftcore.mojang.version.chain.ChainedMinecraftVersionInfoBuilder;
 import net.technicpack.rest.io.Modpack;
 import net.technicpack.rest.io.PackInfo;
@@ -72,6 +71,7 @@ import net.technicpack.utilslib.MemoryPressure;
 import net.technicpack.utilslib.OSUtils;
 import net.technicpack.utilslib.OperatingSystem;
 import net.technicpack.utilslib.Utils;
+import net.technicpack.utilslib.ZipUtils;
 
 public class Installer {
   protected final ModpackInstaller installer;
@@ -484,31 +484,58 @@ public class Installer {
       File binDirectory,
       DownloadListener listener,
       ImmutableInstallerPlanner.InstallExecutionContext context) {
-    ZipMinecraftVersionInfoRetriever zipVersionRetriever =
-        new ZipMinecraftVersionInfoRetriever(new File(binDirectory, "modpack.jar"));
-    HttpMinecraftVersionInfoRetriever fallbackVersionRetriever =
-        new HttpMinecraftVersionInfoRetriever(TechnicConstants.VERSIONS_BASE_URL, listener);
+    return createVersionBuilder(
+        binDirectory, listener, context, TechnicConstants.VERSIONS_BASE_URL);
+  }
 
-    java.util.ArrayList<MinecraftVersionInfoRetriever> fallbackRetrievers =
-        new java.util.ArrayList<>(1);
-    fallbackRetrievers.add(fallbackVersionRetriever);
-
+  static MinecraftVersionInfoBuilder createVersionBuilder(
+      File binDirectory,
+      DownloadListener listener,
+      ImmutableInstallerPlanner.InstallExecutionContext context,
+      String versionsBaseUrl) {
+    HttpMinecraftVersionInfoRetriever httpRetriever =
+        new HttpMinecraftVersionInfoRetriever(versionsBaseUrl, listener);
     File versionJson = new File(binDirectory, "version.json");
-    FileMinecraftVersionInfoBuilder modernVersionBuilder =
+    FileMinecraftVersionInfoBuilder localVersionBuilder =
         new FileMinecraftVersionInfoBuilder(versionJson, null, null);
-    FileMinecraftVersionInfoBuilder zipVersionBuilder =
-        new FileMinecraftVersionInfoBuilder(versionJson, zipVersionRetriever, fallbackRetrievers);
+    FileMinecraftVersionInfoBuilder managedVersionBuilder =
+        new FileMinecraftVersionInfoBuilder(versionJson, httpRetriever, null);
 
-    // Select only when discovery runs, after pack preparation has read the installer profile.
+    // Ownership is determined during discovery, after preparation has extracted the pack.
     MinecraftVersionInfoBuilder primaryVersionBuilder =
-        key ->
-            (context.getModernInstallerProfile() != null ? modernVersionBuilder : zipVersionBuilder)
-                .buildVersionFromKey(key);
-    // Parent metadata still comes from bin/$key.json or the existing version repository.
-    FileMinecraftVersionInfoBuilder webVersionBuilder =
-        new FileMinecraftVersionInfoBuilder(binDirectory, null, fallbackRetrievers);
+        key -> {
+          if (context.getModernInstallerProfile() != null
+              || ZipUtils.extractFile(
+                  new File(binDirectory, "modpack.jar"), binDirectory, "version.json")
+              || (versionJson.exists()
+                  && ExtractedFilesManifest.load(binDirectory)
+                      .getFiles()
+                      .contains("bin/version.json"))) {
+            return localVersionBuilder.buildVersionFromKey(key);
+          }
+          return (httpRetriever.isManagedVersion(versionJson, key)
+                  ? managedVersionBuilder
+                  : localVersionBuilder)
+              .buildVersionFromKey(key);
+        };
+    MinecraftVersionInfoBuilder inheritedVersionBuilder =
+        key -> {
+          File target = new File(binDirectory, key + ".json");
+          boolean packAuthored =
+              target.exists()
+                  && ExtractedFilesManifest.load(binDirectory)
+                      .getFiles()
+                      .contains("bin/" + key + ".json");
+          return new FileMinecraftVersionInfoBuilder(
+                  target,
+                  !packAuthored && httpRetriever.isManagedVersion(target, key)
+                      ? httpRetriever
+                      : null,
+                  null)
+              .buildVersionFromKey(key);
+        };
 
-    return new ChainedMinecraftVersionInfoBuilder(primaryVersionBuilder, webVersionBuilder);
+    return new ChainedMinecraftVersionInfoBuilder(primaryVersionBuilder, inheritedVersionBuilder);
   }
 
   static String getJavaRuntimeErrorMessage(

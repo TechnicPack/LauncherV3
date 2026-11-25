@@ -494,11 +494,13 @@ class ImmutableInstallerPlanner {
     final File binDir = pack.getBinDir();
 
     removeFile(new File(binDir, "version.json"));
+    removeFile(new File(binDir, "version.json.http-cache.json"));
     removeFile(new File(binDir, "install_profile.json"));
 
     File[] binFiles = binDir.listFiles();
     if (binFiles != null) {
-      final Pattern minecraftVersionPattern = Pattern.compile("^\\d++(\\.\\d++)++\\.json$");
+      final Pattern minecraftVersionPattern =
+          Pattern.compile("^\\d++(\\.\\d++)++\\.json(?:\\.http-cache\\.json)?$");
       for (File binFile : binFiles) {
         if (minecraftVersionPattern.matcher(binFile.getName()).matches()) {
           removeFile(binFile);

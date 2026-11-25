@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -65,7 +66,9 @@ import net.technicpack.ui.lang.ResourceLoader;
 import net.technicpack.utilslib.OSUtils;
 import net.technicpack.utilslib.OperatingSystem;
 import net.technicpack.utilslib.Utils;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -76,6 +79,24 @@ class ImmutableInstallerPlannerTest {
   private static final Gson GSON = new Gson();
 
   @TempDir Path tempDir;
+
+  private HttpServer metadataServer;
+  private String versionsBaseUrl;
+
+  @BeforeEach
+  void startMetadataServer() throws IOException {
+    metadataServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    metadataServer.createContext("/", exchange -> respond(exchange, 503, new byte[0]));
+    metadataServer.start();
+    versionsBaseUrl = "http://127.0.0.1:" + metadataServer.getAddress().getPort() + "/";
+  }
+
+  @AfterEach
+  void stopMetadataServer() {
+    if (metadataServer != null) {
+      metadataServer.stop(0);
+    }
+  }
 
   @Test
   void throwIfInterruptedThrowsWhenCurrentThreadIsInterrupted() {
@@ -142,6 +163,66 @@ class ImmutableInstallerPlannerTest {
         "first",
         Files.readString(pack.getInstalledDirectory().toPath().resolve("overlap.txt")),
         "legacy queueing extracted later-listed archives first, so the first listed archive won conflicts");
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void preparationClearsManagedMetadataAndHttpStateOnlyForFullInstall(boolean fullInstall)
+      throws Exception {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir.resolve("launcher-cleanup"));
+    ModpackModel pack = createDiscoveryPack(fileSystem);
+    List<String> managedFiles =
+        Arrays.asList(
+            "version.json",
+            "version.json.http-cache.json",
+            "1.20.1.json",
+            "1.20.1.json.http-cache.json",
+            "1.19.4.json.http-cache.json");
+    List<String> unrelatedFiles =
+        Arrays.asList(
+            "user-file.txt",
+            "custom-loader.json",
+            "custom-loader.json.http-cache.json",
+            "1.20.1-pre1.json",
+            "1.20.1-pre1.json.http-cache.json");
+    for (String name : managedFiles) {
+      Files.writeString(pack.getBinDir().toPath().resolve(name), "managed " + name);
+    }
+    for (String name : unrelatedFiles) {
+      Files.writeString(pack.getBinDir().toPath().resolve(name), "retain " + name);
+    }
+    ImmutableInstallerPlanner planner =
+        new ImmutableInstallerPlanner(
+            new TestResourceLoader(),
+            pack,
+            GSON.fromJson("{\"minecraft\":\"1.20.1\",\"mods\":[]}", Modpack.class),
+            fileSystem,
+            null,
+            new TechnicSettings(),
+            new FakeJavaRuntime(),
+            fullInstall,
+            false,
+            false,
+            () -> false,
+            runtime -> true);
+
+    new PlanExecutor<ImmutableInstallerPlanner.InstallExecutionContext>(null)
+        .execute(
+            planner.buildPreparationPlan(),
+            new ImmutableInstallerPlanner.InstallExecutionContext());
+
+    for (String name : managedFiles) {
+      Path path = pack.getBinDir().toPath().resolve(name);
+      if (fullInstall) {
+        assertFalse(Files.exists(path), name);
+      } else {
+        assertEquals("managed " + name, Files.readString(path), name);
+      }
+    }
+    for (String name : unrelatedFiles) {
+      assertEquals(
+          "retain " + name, Files.readString(pack.getBinDir().toPath().resolve(name)), name);
+    }
   }
 
   @Test
@@ -882,7 +963,7 @@ class ImmutableInstallerPlannerTest {
             pack,
             modpackData,
             fileSystem,
-            Installer.createVersionBuilder(pack.getBinDir(), null, context),
+            Installer.createVersionBuilder(pack.getBinDir(), null, context, versionsBaseUrl),
             new TechnicSettings(),
             runtime,
             true,
@@ -1129,6 +1210,78 @@ class ImmutableInstallerPlannerTest {
 
     assertEquals("payload-version", context.getResolvedVersion().getId());
     assertEquals("example.Loader", context.getResolvedVersion().getMainClass());
+  }
+
+  @Test
+  void versionDiscoveryRefreshesInheritedLibrariesBeforeApplyingPackPatches() throws Exception {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir.resolve("launcher-refresh"));
+    ModpackModel pack = createDiscoveryPack(fileSystem);
+    String loaderLibrary = "example:loader:1";
+    String patchedLibrary = "example:pack-library:3";
+    String loader = versionJson("custom-loader", "1.20.1", declaredLibrary(loaderLibrary));
+    Path root = pack.getBinDir().toPath().resolve("version.json");
+    Files.writeString(root, loader);
+    JsonObject cached = GSON.fromJson(vanillaVersionJson("1.20.1"), JsonObject.class);
+    cached.add(
+        "libraries",
+        GSON.fromJson(
+            "["
+                + declaredLibrary("example:base:1")
+                + ","
+                + declaredLibrary("example:pack-library:1")
+                + "]",
+            com.google.gson.JsonArray.class));
+    Path inherited = pack.getBinDir().toPath().resolve("1.20.1.json");
+    Files.writeString(inherited, cached.toString());
+    JsonObject refreshed = GSON.fromJson(vanillaVersionJson("1.20.1"), JsonObject.class);
+    refreshed.add(
+        "libraries",
+        GSON.fromJson(
+            "["
+                + declaredLibrary("example:base:2")
+                + ","
+                + declaredLibrary("example:pack-library:2")
+                + "]",
+            com.google.gson.JsonArray.class));
+    byte[] response = refreshed.toString().getBytes(StandardCharsets.UTF_8);
+    AtomicInteger requests = new AtomicInteger();
+    metadataServer.createContext(
+        "/1.20.1/1.20.1.json",
+        exchange -> {
+          requests.incrementAndGet();
+          exchange.getResponseHeaders().set("ETag", "\"revision-2\"");
+          respond(exchange, 200, response);
+        });
+    Path patchPath = pack.getInstalledDirectory().toPath().resolve("patches/pack.json");
+    Files.createDirectories(patchPath.getParent());
+    String patch =
+        "{\"formatVersion\":1,\"uid\":\"example.pack\",\"order\":10,"
+            + "\"libraries\":["
+            + declaredLibrary(patchedLibrary)
+            + "]}";
+    Files.writeString(patchPath, patch);
+    ImmutableInstallerPlanner.InstallExecutionContext context =
+        new ImmutableInstallerPlanner.InstallExecutionContext();
+    ImmutableInstallerPlanner planner = createDiscoveryPlanner(fileSystem, pack, context, "1.20.1");
+
+    new PlanExecutor<ImmutableInstallerPlanner.InstallExecutionContext>(null)
+        .execute(planner.buildVersionDiscoveryPlan(), context);
+
+    List<String> libraries =
+        context.getLibrariesToInstall().stream().map(Library::getName).collect(Collectors.toList());
+    assertEquals(3, libraries.size());
+    assertTrue(
+        libraries.containsAll(Arrays.asList(loaderLibrary, "example:base:2", patchedLibrary)));
+    assertFalse(libraries.contains("example:base:1"));
+    assertFalse(libraries.contains("example:pack-library:1"));
+    assertFalse(libraries.contains("example:pack-library:2"));
+    assertEquals("custom-loader", context.getResolvedVersion().getId());
+    assertEquals(loader, Files.readString(root));
+    assertEquals(patch, Files.readString(patchPath));
+    assertEquals(refreshed, GSON.fromJson(Files.readString(inherited), JsonObject.class));
+    assertTrue(
+        Files.isRegularFile(pack.getBinDir().toPath().resolve("1.20.1.json.http-cache.json")));
+    assertEquals(1, requests.get());
   }
 
   @Test
@@ -1521,7 +1674,7 @@ class ImmutableInstallerPlannerTest {
             pack,
             GSON.fromJson("{\"minecraft\":\"1.20.1\",\"mods\":[]}", Modpack.class),
             fileSystem,
-            Installer.createVersionBuilder(pack.getBinDir(), null, context),
+            Installer.createVersionBuilder(pack.getBinDir(), null, context, versionsBaseUrl),
             new TechnicSettings(),
             runtime,
             false,
@@ -1628,7 +1781,7 @@ class ImmutableInstallerPlannerTest {
                 "{\"minecraft\":\"1.20.1\",\"java_runtime\":\"test-runtime\",\"mods\":[]}",
                 Modpack.class),
             fileSystem,
-            Installer.createVersionBuilder(pack.getBinDir(), null, context),
+            Installer.createVersionBuilder(pack.getBinDir(), null, context, versionsBaseUrl),
             new TechnicSettings(),
             new FakeJavaRuntime("x86"),
             false,
@@ -1800,7 +1953,7 @@ class ImmutableInstallerPlannerTest {
     return pack;
   }
 
-  private static ImmutableInstallerPlanner createRuntimeDiscoveryPlanner(
+  private ImmutableInstallerPlanner createRuntimeDiscoveryPlanner(
       LauncherFileSystem fileSystem,
       ModpackModel pack,
       ImmutableInstallerPlanner.InstallExecutionContext context,
@@ -1819,7 +1972,7 @@ class ImmutableInstallerPlannerTest {
         pack,
         GSON.fromJson("{\"minecraft\":\"1.20.1\"," + runtimeField + "\"mods\":[]}", Modpack.class),
         fileSystem,
-        Installer.createVersionBuilder(pack.getBinDir(), null, context),
+        Installer.createVersionBuilder(pack.getBinDir(), null, context, versionsBaseUrl),
         new TechnicSettings(),
         selectedRuntime,
         false,
@@ -1850,7 +2003,7 @@ class ImmutableInstallerPlannerTest {
     return MojangUtils.getGson().fromJson(index, JavaRuntimesIndex.class);
   }
 
-  private static ImmutableInstallerPlanner createDiscoveryPlanner(
+  private ImmutableInstallerPlanner createDiscoveryPlanner(
       LauncherFileSystem fileSystem,
       ModpackModel pack,
       ImmutableInstallerPlanner.InstallExecutionContext context,
@@ -1860,7 +2013,7 @@ class ImmutableInstallerPlannerTest {
         pack,
         GSON.fromJson("{\"minecraft\":\"" + minecraftVersion + "\",\"mods\":[]}", Modpack.class),
         fileSystem,
-        Installer.createVersionBuilder(pack.getBinDir(), null, context),
+        Installer.createVersionBuilder(pack.getBinDir(), null, context, versionsBaseUrl),
         new TechnicSettings(),
         new FakeJavaRuntime(),
         false,

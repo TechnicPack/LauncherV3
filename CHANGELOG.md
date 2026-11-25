@@ -17,6 +17,12 @@ If master advances during rollover, the workflow fails its push rather than reba
 
 ## [Unreleased]
 
+### Fixed
+
+- Installed modpacks now receive upstream Minecraft metadata and library updates without reinstalling.
+  Pack-provided metadata and library overrides remain authoritative; failed refreshes retain usable cached
+  metadata for offline launches.
+
 ## [v4.0-1182] - 2026-11-18
 
 ### Security
