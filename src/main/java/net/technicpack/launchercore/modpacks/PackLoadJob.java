@@ -22,7 +22,9 @@ package net.technicpack.launchercore.modpacks;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import javax.swing.SwingUtilities;
 import net.technicpack.launcher.io.InstalledPackStore;
 import net.technicpack.launcher.io.LauncherFileSystem;
@@ -30,6 +32,7 @@ import net.technicpack.launchercore.modpacks.sources.IAuthoritativePackSource;
 import net.technicpack.launchercore.modpacks.sources.IModpackTagBuilder;
 import net.technicpack.launchercore.modpacks.sources.IPackSource;
 import net.technicpack.rest.io.PackInfo;
+import net.technicpack.utilslib.Utils;
 
 public class PackLoadJob implements Runnable {
   private LauncherFileSystem fileSystem;
@@ -40,6 +43,8 @@ public class PackLoadJob implements Runnable {
   private IModpackContainer container;
   private boolean doLoadRepository;
   private Map<String, ModpackModel> processedModpacks = new HashMap<>();
+  // EDT-confined, including the interval between worker completion and result application.
+  private final Set<String> pendingMetadata = new HashSet<>();
 
   private boolean isCancelled = false;
 
@@ -167,34 +172,43 @@ public class PackLoadJob implements Runnable {
       modpack.setInstalledPack(packStore.getInstalledPacks().get(modpack.getName()), packStore);
     }
 
-    Runnable fillDataMethod = null;
-    if (modpack.getPackInfo() == null) {
-      fillDataMethod =
-          () -> {
-            PackInfo completeInfo = authoritativeSource.getPackInfo(pack);
-            if (completeInfo != null) {
-              addPackThreadSafe(null, completeInfo, priority);
-            }
-          };
-    } else if (!modpack.getPackInfo().isComplete()) {
-      PackInfo incompleteInfo = modpack.getPackInfo();
-      fillDataMethod =
-          () -> {
-            PackInfo completeInfo = authoritativeSource.getCompletePackInfo(incompleteInfo);
-            if (completeInfo != null) {
-              addPackThreadSafe(null, completeInfo, priority);
-            }
-          };
-    }
-
-    if (fillDataMethod != null) {
-      Thread thread = new Thread(fillDataMethod);
-      thread.start();
+    PackInfo existingInfo = modpack.getPackInfo();
+    if (existingInfo == null || !existingInfo.isComplete()) {
+      if (pendingMetadata.add(name)) {
+        try {
+          new Thread(() -> resolvePackInfo(name, pack, existingInfo, priority)).start();
+        } catch (RuntimeException | Error e) {
+          pendingMetadata.remove(name);
+          throw e;
+        }
+      } else {
+        Utils.getLogger().fine(() -> "Modpack metadata already pending: pack=" + name);
+      }
     }
 
     if (modpack != null && tagBuilder != null) modpack.updateTags(tagBuilder);
 
     if (newModpackModel) container.addModpackToContainer(modpack);
     else container.replaceModpackInContainer(modpack);
+  }
+
+  private void resolvePackInfo(
+      String name, InstalledPack pack, PackInfo existingInfo, int priority) {
+    PackInfo completeInfo = null;
+    try {
+      completeInfo =
+          existingInfo == null
+              ? authoritativeSource.getPackInfo(pack)
+              : authoritativeSource.getCompletePackInfo(existingInfo);
+    } finally {
+      PackInfo result = completeInfo;
+      SwingUtilities.invokeLater(() -> {
+        try {
+          if (result != null) addPack(null, result, priority);
+        } finally {
+          pendingMetadata.remove(name);
+        }
+      });
+    }
   }
 }

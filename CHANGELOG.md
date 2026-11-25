@@ -23,7 +23,8 @@ If master advances during rollover, the workflow fails its push rather than reba
   Pack-provided metadata and library overrides remain authoritative; failed refreshes retain usable cached
   metadata for offline launches.
 - An unavailable Solder service no longer delays modpacks hosted on other Solder services from becoming usable.
-- Fixed duplicate modpack-list loading on sign-in, avoiding redundant requests and repeated list updates.
+- Fixed duplicate modpack-list loading on sign-in and overlapping metadata lookups for installed packs
+  also found through public discovery, avoiding redundant requests and repeated list updates.
 
 ## [v4.0-1182] - 2026-11-18
 
