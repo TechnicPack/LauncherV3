@@ -34,7 +34,12 @@ import net.technicpack.solder.io.SolderPackInfo;
 
 public class HttpSolderApi implements ISolderApi {
   private final ISolderClientIdProvider clientIdProvider;
-  private final Map<String, String> mirrorUrls = new HashMap<>();
+  private final Map<String, MirrorUrlCache> mirrorUrls = new HashMap<>();
+
+  private static final class MirrorUrlCache {
+    private String mirrorUrl;
+    private boolean loaded;
+  }
 
   public HttpSolderApi(ISolderClientIdProvider clientIdProvider) {
     this.clientIdProvider = clientIdProvider;
@@ -53,14 +58,19 @@ public class HttpSolderApi implements ISolderApi {
   }
 
   public String getMirrorUrl(String solderRoot) throws RestfulAPIException {
+    MirrorUrlCache cache;
     synchronized (mirrorUrls) {
-      if (!mirrorUrls.containsKey(solderRoot)) {
+      cache = mirrorUrls.computeIfAbsent(solderRoot, root -> new MirrorUrlCache());
+    }
+    synchronized (cache) {
+      if (!cache.loaded) {
         String allPacksUrl = solderRoot + "modpack";
         Solder solder = RestObject.getRestObject(Solder.class, allPacksUrl);
-        mirrorUrls.put(solderRoot, solder.getMirrorUrl());
+        cache.mirrorUrl = solder.getMirrorUrl();
+        cache.loaded = true;
       }
 
-      return mirrorUrls.get(solderRoot);
+      return cache.mirrorUrl;
     }
   }
 

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +15,10 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import net.technicpack.launcher.io.InstalledPackStore;
 import net.technicpack.launcher.io.LauncherFileSystem;
 import net.technicpack.launchercore.exception.BuildInaccessibleException;
@@ -35,6 +40,8 @@ import org.junit.jupiter.api.io.TempDir;
 class PlatformPackInfoRepositoryTest {
   @TempDir Path tempDir;
   private final Map<String, String> responses = new ConcurrentHashMap<>();
+  private final ExecutorService handlers = Executors.newCachedThreadPool();
+  private final ExecutorService clients = Executors.newFixedThreadPool(2);
   private HttpServer server;
   private String root;
   private PlatformPackInfoRepository repository;
@@ -42,6 +49,7 @@ class PlatformPackInfoRepositoryTest {
   @BeforeEach
   void startApis() throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.setExecutor(handlers);
     server.createContext(
         "/",
         exchange -> {
@@ -63,8 +71,12 @@ class PlatformPackInfoRepositoryTest {
   }
 
   @AfterEach
-  void stopApis() {
+  void stopApis() throws Exception {
     server.stop(0);
+    clients.shutdownNow();
+    handlers.shutdownNow();
+    assertTrue(clients.awaitTermination(2, TimeUnit.SECONDS));
+    assertTrue(handlers.awaitTermination(2, TimeUnit.SECONDS));
   }
 
   @Test
@@ -199,6 +211,61 @@ class PlatformPackInfoRepositoryTest {
   }
 
   @Test
+  void blockedSolderRootDoesNotDelayHealthyModelBecomingOnline() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    server.createContext(
+        "/slow/modpack",
+        exchange -> {
+          try (exchange) {
+            entered.countDown();
+            try {
+              if (!release.await(10, TimeUnit.SECONDS)) {
+                throw new IOException("Timed out waiting for test to release Solder response");
+              }
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              throw new IOException(e);
+            }
+            byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(503, body.length);
+            exchange.getResponseBody().write(body);
+          }
+        });
+    platform("slowpack", "/slow/", "Slow pack");
+    PlatformPackInfoRepository cachedRepository =
+        new PlatformPackInfoRepository(
+            new HttpPlatformApi(root + "/platform/", "999"),
+            new CachedSolderApi(
+                new LauncherFileSystem(tempDir.resolve("launcher")),
+                new HttpSolderApi(slug -> null),
+                3600));
+    ModpackModel model = installedModel(null);
+    assertTrue(model.isLocalOnly());
+    try {
+      var slow = clients.submit(() -> cachedRepository.refreshPackInfo("slowpack", false));
+      assertTrue(entered.await(2, TimeUnit.SECONDS));
+      var healthy = clients.submit(() -> cachedRepository.refreshPackInfo("testpack", false));
+      model.setPackInfo(healthy.get(2, TimeUnit.SECONDS));
+
+      assertEquals(Collections.singletonList("solder-1"), model.getBuilds());
+      assertFalse(model.isLocalOnly());
+      assertEquals(1L, release.getCount());
+      assertFalse(slow.isDone());
+
+      release.countDown();
+      PackInfo unavailable = slow.get(2, TimeUnit.SECONDS);
+      assertTrue(unavailable.isLocal());
+      assertTrue(unavailable.getBuilds().isEmpty());
+      assertFalse(model.isLocalOnly());
+      assertEquals(Collections.singletonList("solder-1"), model.getBuilds());
+    } finally {
+      release.countDown();
+    }
+  }
+
+  @Test
   void emptySolderCatalogIsOfflineAndDoesNotAdvertiseAnUpdate() throws Exception {
     responses.put(
         "/solder-a/modpack/testpack",
@@ -248,10 +315,16 @@ class PlatformPackInfoRepositoryTest {
   }
 
   private void platform(String solderPath, String displayName) {
+    platform("testpack", solderPath, displayName);
+  }
+
+  private void platform(String slug, String solderPath, String displayName) {
     String solderField = solderPath == null ? "" : ",\"solder\":\"" + root + solderPath + "\"";
     responses.put(
-        "/platform/modpack/testpack",
-        "{\"name\":\"testpack\",\"displayName\":\""
+        "/platform/modpack/" + slug,
+        "{\"name\":\""
+            + slug
+            + "\",\"displayName\":\""
             + displayName
             + "\","
             + "\"version\":\"platform-zip\",\"minecraft\":\"1.12.2\",\"url\":\""

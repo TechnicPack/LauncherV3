@@ -22,6 +22,7 @@ If master advances during rollover, the workflow fails its push rather than reba
 - Installed modpacks now receive upstream Minecraft metadata and library updates without reinstalling.
   Pack-provided metadata and library overrides remain authoritative; failed refreshes retain usable cached
   metadata for offline launches.
+- An unavailable Solder service no longer delays modpacks hosted on other Solder services from becoming usable.
 
 ## [v4.0-1182] - 2026-11-18
 
