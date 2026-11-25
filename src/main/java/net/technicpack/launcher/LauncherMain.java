@@ -484,6 +484,7 @@ public class LauncherMain {
     String currentBuildNumber = buildNumber != null ? buildNumber.getBuildNumber() : "0";
     RotatingFileHandler fileHandler =
         new RotatingFileHandler(logsDirectory, "techniclauncher_%s.log");
+    fileHandler.setLevel(Level.FINE);
     fileHandler.setFormatter(new BuildLogFormatter(currentBuildNumber));
     return fileHandler;
   }

@@ -52,7 +52,7 @@ public class PlatformPackInfoRepository implements IAuthoritativePackSource {
 
   protected PackInfo getPlatformPackInfo(String slug) {
     try {
-      return resolve(slug, platform.getPlatformPackInfoForBulk(slug), true, false);
+      return loadPackInfo(slug, true, false);
     } catch (RestfulAPIException e) {
       Utils.getLogger().log(Level.WARNING, "Unable to load platform pack " + slug, e);
       return null;
@@ -62,7 +62,49 @@ public class PlatformPackInfoRepository implements IAuthoritativePackSource {
   /** Resolves a fresh snapshot using the same ownership rules as bulk discovery. */
   public PackInfo refreshPackInfo(String slug, boolean invalidateSolderCache)
       throws RestfulAPIException {
-    return resolve(slug, platform.getPlatformPackInfo(slug), false, invalidateSolderCache);
+    return loadPackInfo(slug, false, invalidateSolderCache);
+  }
+
+  private PackInfo loadPackInfo(String slug, boolean bulk, boolean invalidateSolderCache)
+      throws RestfulAPIException {
+    boolean debug = Utils.getLogger().isLoggable(Level.FINE);
+    long started = debug ? System.nanoTime() : 0;
+    String context =
+        debug
+            ? "pack="
+                + slug
+                + " source="
+                + (bulk ? "bulk" : "refresh")
+                + " invalidateSolderCache="
+                + invalidateSolderCache
+                + " thread="
+                + Thread.currentThread().getId()
+            : null;
+    if (debug) Utils.getLogger().fine("Modpack metadata start: " + context);
+    PackInfo info = null;
+    boolean completed = false;
+    try {
+      PlatformPackInfo platformInfo =
+          bulk ? platform.getPlatformPackInfoForBulk(slug) : platform.getPlatformPackInfo(slug);
+      info = resolve(slug, platformInfo, bulk, invalidateSolderCache);
+      completed = true;
+      return info;
+    } finally {
+      if (debug) {
+        String outcome =
+            !completed
+                ? "failed"
+                : info == null ? "missing" : info.isLocal() ? "offline" : "online";
+        Utils.getLogger()
+            .fine(
+                "Modpack metadata end: "
+                    + context
+                    + " outcome="
+                    + outcome
+                    + " elapsedMs="
+                    + (System.nanoTime() - started) / 1_000_000);
+      }
+    }
   }
 
   private PackInfo resolve(
