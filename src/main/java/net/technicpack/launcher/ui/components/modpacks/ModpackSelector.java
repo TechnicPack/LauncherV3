@@ -610,13 +610,6 @@ public class ModpackSelector extends TintablePanel
     } else {
       detectFilterChanges();
     }
-
-    if (user != null) {
-      ArrayList<IPackSource> sources = new ArrayList<>(1);
-      sources.add(technicSolder);
-      defaultPacks.addPassthroughContainer(this);
-      packLoader.createRepositoryLoadJob(defaultPacks, sources, null, true);
-    }
   }
 
   public void forceRefresh() {
