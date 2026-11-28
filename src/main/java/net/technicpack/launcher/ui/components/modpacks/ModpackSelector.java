@@ -63,7 +63,6 @@ import net.technicpack.ui.controls.list.SimpleScrollbarUI;
 import net.technicpack.ui.lang.IRelocalizableResource;
 import net.technicpack.ui.lang.ResourceLoader;
 import net.technicpack.utilslib.DesktopUtils;
-import net.technicpack.utilslib.Utils;
 
 public class ModpackSelector extends TintablePanel
     implements IModpackContainer, IAuthListener, IRelocalizableResource {
@@ -365,12 +364,6 @@ public class ModpackSelector extends TintablePanel
   }
 
   protected void addModpackInternal(ModpackModel modpack) {
-    Utils.getLogger()
-        .fine(() ->
-            "Modpack widget update: pack="
-                + modpack.getName()
-                + " replacement="
-                + allModpacks.containsKey(modpack.getName()));
     final ModpackWidget widget =
         new ModpackWidget(resources, modpack, iconRepo.startImageJob(modpack));
 
@@ -379,7 +372,6 @@ public class ModpackSelector extends TintablePanel
     }
     widget.addActionListener(e -> {
       if (e.getSource() instanceof ModpackWidget) {
-        Utils.getLogger().fine(() -> "Modpack clicked: pack=" + widget.getModpack().getName());
         selectWidget((ModpackWidget) e.getSource());
       }
     });
@@ -409,12 +401,6 @@ public class ModpackSelector extends TintablePanel
   }
 
   protected void selectWidget(ModpackWidget widget) {
-    Utils.getLogger()
-        .fine(() ->
-            "Modpack selected: pack="
-                + widget.getModpack().getName()
-                + " previous="
-                + (selectedWidget == null ? "none" : selectedWidget.getModpack().getName()));
     if (selectedWidget != null) {
       selectedWidget.setIsSelected(false);
     }
@@ -436,12 +422,6 @@ public class ModpackSelector extends TintablePanel
               updatePackInfoFromNetwork(refreshWidget.getModpack(), false);
 
               SwingUtilities.invokeLater(() -> {
-                Utils.getLogger()
-                    .fine(() ->
-                        "Modpack refresh UI update: pack="
-                            + refreshWidget.getModpack().getName()
-                            + " selected="
-                            + (refreshWidget == selectedWidget));
                 if (modpackInfoPanel != null) {
                   modpackInfoPanel.setModpackIfSame(refreshWidget.getModpack());
                 }
@@ -613,7 +593,6 @@ public class ModpackSelector extends TintablePanel
   }
 
   public void forceRefresh() {
-    Utils.getLogger().fine("Modpack list reload: reason=force-refresh");
     lastFilterContents =
         "THIS IS A TERRIBLE HACK I'M BASICALLY FORCING A REFRESH BUT WITHOUT DOING ANY WORK";
     defaultPacks.clear();

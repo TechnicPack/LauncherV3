@@ -32,7 +32,6 @@ import net.technicpack.launchercore.modpacks.sources.IAuthoritativePackSource;
 import net.technicpack.launchercore.modpacks.sources.IModpackTagBuilder;
 import net.technicpack.launchercore.modpacks.sources.IPackSource;
 import net.technicpack.rest.io.PackInfo;
-import net.technicpack.utilslib.Utils;
 
 public class PackLoadJob implements Runnable {
   private LauncherFileSystem fileSystem;
@@ -173,16 +172,12 @@ public class PackLoadJob implements Runnable {
     }
 
     PackInfo existingInfo = modpack.getPackInfo();
-    if (existingInfo == null || !existingInfo.isComplete()) {
-      if (pendingMetadata.add(name)) {
-        try {
-          new Thread(() -> resolvePackInfo(name, pack, existingInfo, priority)).start();
-        } catch (RuntimeException | Error e) {
-          pendingMetadata.remove(name);
-          throw e;
-        }
-      } else {
-        Utils.getLogger().fine(() -> "Modpack metadata already pending: pack=" + name);
+    if ((existingInfo == null || !existingInfo.isComplete()) && pendingMetadata.add(name)) {
+      try {
+        new Thread(() -> resolvePackInfo(name, pack, existingInfo, priority)).start();
+      } catch (RuntimeException | Error e) {
+        pendingMetadata.remove(name);
+        throw e;
       }
     }
 
