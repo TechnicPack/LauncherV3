@@ -456,10 +456,22 @@ public class MinecraftLauncher {
 
     final String bitness = runtime.getBitness();
 
+    // LWJGL 3 loads its natives from the classpath jars; extracting them nests the DLLs too deep
+    // for java.library.path.
+    final boolean cleanroom = MojangUtils.hasCleanroom(version);
+
     // Add all the libraries to the classpath
     for (Library library : version.getLibrariesForCurrentOS(launchOptions, runtime)) {
+      String nativeClassifier = null;
       if (!library.shouldAppearOnClasspath()) {
-        continue;
+        if (cleanroom && library.getName().startsWith("org.lwjgl:")) {
+          nativeClassifier =
+              library.resolveNativeClassifier(
+                  OperatingSystem.getOperatingSystem().getName(), runtime.getOsArch());
+        }
+        if (nativeClassifier == null) {
+          continue;
+        }
       }
 
       Path file;
@@ -473,7 +485,7 @@ public class MinecraftLauncher {
         file =
             MavenCoordinate.resolve(
                 fileSystem.getLibrariesDirectory(),
-                library.getArtifactPath().replace("${arch}", bitness));
+                library.getArtifactPath(nativeClassifier).replace("${arch}", bitness));
       }
       if (!Files.isRegularFile(file)) {
         throw new InstallException("Library " + library.getName() + " not found.");
