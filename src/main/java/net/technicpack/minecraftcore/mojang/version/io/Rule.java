@@ -228,7 +228,19 @@ public class Rule {
       return (name == null || name.equalsIgnoreCase(os))
           && (version == null || version.matcher(osVersion).find())
           && (versionRange == null || versionRange.matches(OSUtils.getVersionForRange()))
-          && (arch == null || archProp.contains(arch.toLowerCase()));
+          && (arch == null || matchesArch(archProp, arch.toLowerCase(Locale.ROOT)));
+    }
+
+    // LWJGL 3 metadata uses "x64" and "arm64", which Java reports as amd64/x86_64 and aarch64.
+    private static boolean matchesArch(String javaArch, String ruleArch) {
+      switch (ruleArch) {
+        case "x64":
+          return javaArch.equals("amd64") || javaArch.equals("x86_64");
+        case "arm64":
+          return javaArch.equals("aarch64") || javaArch.equals("arm64");
+        default:
+          return javaArch.contains(ruleArch);
+      }
     }
 
     @Override

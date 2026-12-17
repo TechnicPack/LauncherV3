@@ -55,6 +55,16 @@ class RuleTest {
         });
   }
 
+  @ParameterizedTest
+  @CsvSource({"x64, true", "x86, false", "arm64, false"})
+  void matchesLwjglArchitectureNamesAgainstAmd64(String arch, boolean allowed) throws Exception {
+    Rule rule =
+        MojangUtils.getGson()
+            .fromJson("{\"action\":\"allow\",\"os\":{\"arch\":\"" + arch + "\"}}", Rule.class);
+
+    withOs("Windows 10", "10.0.19045", () -> assertEquals(allowed, isAllowable(rule)));
+  }
+
   private static Rule rangeRule(String bounds) {
     return MojangUtils.getGson()
         .fromJson("{\"action\":\"allow\",\"os\":{\"versionRange\":{" + bounds + "}}}", Rule.class);
