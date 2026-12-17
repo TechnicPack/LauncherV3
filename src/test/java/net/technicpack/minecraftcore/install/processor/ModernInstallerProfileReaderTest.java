@@ -462,6 +462,44 @@ class ModernInstallerProfileReaderTest {
     assertThrows(IOException.class, () -> ModernInstallerProfileReader.read(installer));
   }
 
+  @Test
+  void chainsStandaloneCleanroomVersionOntoVanilla() throws Exception {
+    JsonObject profile = profile();
+    profile.addProperty("profile", "Cleanroom");
+    profile.addProperty("version", "Cleanroom-0.7.21-alpha");
+    profile.addProperty("minecraft", "1.12.2");
+    JsonObject version =
+        json(new String(version("Cleanroom-0.7.21-alpha", "x"), StandardCharsets.UTF_8))
+            .getAsJsonObject();
+    version.remove("inheritsFrom");
+    Path installer =
+        archive(
+            profile.toString(),
+            Collections.singletonMap("version.json", bytes(version.toString())));
+
+    ModernInstallerProfile read = ModernInstallerProfileReader.read(installer);
+
+    assertEquals("1.12.2", read.getEmbeddedParent());
+    assertEquals("Cleanroom-0.7.21-alpha", read.getEmbeddedId());
+    JsonObject written =
+        JsonParser.parseString(new String(read.getVersionJsonBytes(), StandardCharsets.UTF_8))
+            .getAsJsonObject();
+    assertEquals("1.12.2", written.get("inheritsFrom").getAsString());
+  }
+
+  @Test
+  void stillRejectsNonCleanroomVersionWithoutParent() throws Exception {
+    JsonObject version =
+        json(new String(version("loader-1", "x"), StandardCharsets.UTF_8)).getAsJsonObject();
+    version.remove("inheritsFrom");
+    Path installer =
+        archive(
+            profile().toString(),
+            Collections.singletonMap("version.json", bytes(version.toString())));
+
+    assertThrows(IOException.class, () -> ModernInstallerProfileReader.read(installer));
+  }
+
   private Path archive(String profile, Map<String, byte[]> entries) throws IOException {
     Path archive = Files.createTempFile(tempDir, "installer-", ".zip");
     try (ZipOutputStream output = new ZipOutputStream(Files.newOutputStream(archive))) {

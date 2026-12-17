@@ -365,8 +365,7 @@ class ImmutableInstallerPlanner {
             new InstallMinecraftIfNecessaryTask(
                 pack, minecraftVersion, fileSystem.getCacheDirectory(), jarRegenerationRequired),
             InstallExecutionContext::getResolvedVersion));
-    if (MojangUtils.hasModernMinecraftForge(context.getResolvedVersion())
-        || MojangUtils.hasNeoForge(context.getResolvedVersion())) {
+    if (MojangUtils.hasModernModLoader(context.getResolvedVersion())) {
       builder.addNode(
           "prepare-modern-launch-jar",
           INSTALL_MINECRAFT_PHASE,
@@ -1059,7 +1058,7 @@ class ImmutableInstallerPlanner {
     IMinecraftVersionInfo version = context.getResolvedVersion();
     ModernInstallerProfile profile = context.getModernInstallerProfile();
     final boolean hasModernMinecraftForge = MojangUtils.hasModernMinecraftForge(version);
-    if (profile == null && (hasModernMinecraftForge || MojangUtils.hasNeoForge(version))) {
+    if (profile == null && MojangUtils.hasModernModLoader(version)) {
       throw new IOException(
           "Modern mod loader " + version.getId() + " requires a valid installer profile");
     }
