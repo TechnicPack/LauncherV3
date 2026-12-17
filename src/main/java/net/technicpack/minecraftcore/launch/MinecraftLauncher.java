@@ -484,10 +484,9 @@ public class MinecraftLauncher {
 
     // Add the modpack.jar to the classpath if it exists and the modpack isn't
     // running modern Minecraft Forge or NeoForge
-    final boolean hasModernMinecraftForge = MojangUtils.hasModernMinecraftForge(version);
-    final boolean hasNeoForge = MojangUtils.hasNeoForge(version);
+    final boolean hasModernModLoader = MojangUtils.hasModernModLoader(version);
 
-    if (!hasModernMinecraftForge && !hasNeoForge) {
+    if (!hasModernModLoader) {
       File modpack = new File(pack.getBinDir(), "modpack.jar");
       if (modpack.exists()) {
         sb.append(modpack.getAbsolutePath()).append(separator);
@@ -496,7 +495,7 @@ public class MinecraftLauncher {
 
     // Add the minecraft jar to the classpath
     Path minecraft;
-    if (hasModernMinecraftForge || hasNeoForge) {
+    if (hasModernModLoader) {
       minecraft = MojangUtils.getModernLaunchJar(pack.getBinDir().toPath(), version.getId());
     } else {
       minecraft = pack.getBinDir().toPath().resolve("minecraft.jar");
