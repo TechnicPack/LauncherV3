@@ -47,6 +47,27 @@ class ChainedMinecraftVersionInfoTest {
   }
 
   @Test
+  void cleanroomLibrariesReplaceTheVanillaParentLibraries() {
+    ChainedMinecraftVersionInfo chain =
+        new ChainedMinecraftVersionInfo(version("Cleanroom-0.7.21-alpha", "org.lwjgl:lwjgl:3.4.3"));
+    chain.addVersionToChain(version("1.12.2", "org.lwjgl.lwjgl:lwjgl:2.9.4"));
+
+    assertEquals(1, chain.getLibraries().size());
+    assertEquals("org.lwjgl:lwjgl:3.4.3", chain.getLibraries().get(0).getName());
+  }
+
+  private static IMinecraftVersionInfo version(String id, String library) {
+    return MojangUtils.getGson()
+        .fromJson(
+            "{\"id\":\""
+                + id
+                + "\",\"minecraftArguments\":\"--demo\",\"libraries\":[{\"name\":\""
+                + library
+                + "\"}]}",
+            MinecraftVersionInfo.class);
+  }
+
+  @Test
   void returnsNullWhenNoVersionInChainDefinesDefaultUserJvm() {
     IMinecraftVersionInfo rootVersion =
         MojangUtils.getGson()

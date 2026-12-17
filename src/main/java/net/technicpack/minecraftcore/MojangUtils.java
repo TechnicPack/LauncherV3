@@ -133,6 +133,26 @@ public class MojangUtils {
     return m.lookingAt();
   }
 
+  /**
+   * Cleanroom (the 1.12.2 Forge replacement) ships a Forge-style installer whose version ID is
+   * {@code Cleanroom-<version>}, with its own Foundation bootstrap as the main class.
+   */
+  public static boolean hasCleanroom(IMinecraftVersionInfo version) {
+    Pattern p = Pattern.compile("^Cleanroom-[0-9]");
+    Matcher m = p.matcher(version.getId());
+
+    return m.lookingAt();
+  }
+
+  /**
+   * Whether the version comes from a modern installer (Forge 1.12.2 after 14.23.5.2847, Forge
+   * 1.13+, NeoForge or Cleanroom): it is launched from a canonical vanilla jar copy and its
+   * modpack.jar is an installer, not a classpath payload.
+   */
+  public static boolean hasModernModLoader(IMinecraftVersionInfo version) {
+    return hasModernMinecraftForge(version) || hasNeoForge(version) || hasCleanroom(version);
+  }
+
   /** Returns the prepared vanilla client copy whose filename matches native loader metadata. */
   public static Path getModernLaunchJar(Path binDirectory, String versionId) {
     if (binDirectory == null

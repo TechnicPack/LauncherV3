@@ -26,6 +26,7 @@ import java.util.ListIterator;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import net.technicpack.launchercore.launch.java.IJavaRuntime;
+import net.technicpack.minecraftcore.MojangUtils;
 import net.technicpack.minecraftcore.launch.ILaunchOptions;
 import net.technicpack.minecraftcore.mojang.version.IMinecraftVersionInfo;
 import net.technicpack.minecraftcore.mojang.version.io.*;
@@ -106,11 +107,17 @@ public class ChainedMinecraftVersionInfo implements IMinecraftVersionInfo {
     return allArguments.build();
   }
 
+  // Cleanroom ships a complete library list: the vanilla parent's LWJGL 2 and outdated
+  // dependencies must not reach the classpath.
+  private List<IMinecraftVersionInfo> librarySources() {
+    return MojangUtils.hasCleanroom(chain.get(0)) ? chain.subList(0, 1) : chain;
+  }
+
   @Override
   public List<Library> getLibraries() {
     List<Library> allLibraries = new LinkedList<>();
 
-    for (IMinecraftVersionInfo version : chain) {
+    for (IMinecraftVersionInfo version : librarySources()) {
       if (version.getLibraries() != null) allLibraries.addAll(0, version.getLibraries());
     }
 
@@ -121,8 +128,9 @@ public class ChainedMinecraftVersionInfo implements IMinecraftVersionInfo {
   public List<Library> getLibrariesForCurrentOS(ILaunchOptions options, IJavaRuntime runtime) {
     List<Library> allLibraries = new LinkedList<>();
 
-    for (int i = chain.size() - 1; i >= 0; i--) {
-      IMinecraftVersionInfo version = chain.get(i);
+    List<IMinecraftVersionInfo> sources = librarySources();
+    for (int i = sources.size() - 1; i >= 0; i--) {
+      IMinecraftVersionInfo version = sources.get(i);
       List<Library> librariesForCurrentOS = version.getLibrariesForCurrentOS(options, runtime);
       if (librariesForCurrentOS != null) allLibraries.addAll(0, librariesForCurrentOS);
     }

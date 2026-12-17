@@ -95,7 +95,7 @@ public class InstallMinecraftIfNecessaryTask extends ListenerTask<IMinecraftVers
     }
 
     // Modern loaders consume a verified native-launch alias, not the legacy rewritten JAR.
-    if (MojangUtils.hasModernMinecraftForge(version) || MojangUtils.hasNeoForge(version)) {
+    if (MojangUtils.hasModernModLoader(version)) {
       return;
     }
 

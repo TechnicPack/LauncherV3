@@ -79,6 +79,12 @@ public final class ModernInstallerProfileReader {
       }
       byte[] versionBytes = readEntry(archive, selected);
       JsonObject embedded = parseObject(versionBytes, json);
+      if (isStandaloneCleanroomVersion(profile, embedded)) {
+        // Cleanroom's version.json is a complete Mojang-style document without inheritsFrom.
+        // Chain it onto the vanilla version so the rest of the install treats it like Forge.
+        embedded.addProperty("inheritsFrom", minecraft);
+        versionBytes = MojangUtils.getGson().toJson(embedded).getBytes(StandardCharsets.UTF_8);
+      }
       String embeddedId = identity(embedded.get("id"), json + ".id");
       String embeddedParent = identity(embedded.get("inheritsFrom"), json + ".inheritsFrom");
       if (!minecraft.equals(embeddedParent)) {
@@ -114,6 +120,17 @@ public final class ModernInstallerProfileReader {
       throw new IOException(
           "Malformed installer metadata in " + installer + ": " + e.getMessage(), e);
     }
+  }
+
+  private static boolean isStandaloneCleanroomVersion(String profile, JsonObject version) {
+    if (!"Cleanroom".equals(profile) || version.has("inheritsFrom")) {
+      return false;
+    }
+    JsonElement id = version.get("id");
+    return id != null
+        && id.isJsonPrimitive()
+        && id.getAsJsonPrimitive().isString()
+        && id.getAsString().startsWith("Cleanroom-");
   }
 
   private static int readSpec(JsonElement element) throws IOException {
