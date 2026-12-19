@@ -488,6 +488,23 @@ class ModernInstallerProfileReaderTest {
   }
 
   @Test
+  void rejectsCleanroomLookalikeVersionWithoutParent() throws Exception {
+    JsonObject profile = profile();
+    profile.addProperty("profile", "Cleanroom");
+    profile.addProperty("version", "Cleanroom-evil");
+    profile.addProperty("minecraft", "1.12.2");
+    JsonObject version =
+        json(new String(version("Cleanroom-evil", "x"), StandardCharsets.UTF_8)).getAsJsonObject();
+    version.remove("inheritsFrom");
+    Path installer =
+        archive(
+            profile.toString(),
+            Collections.singletonMap("version.json", bytes(version.toString())));
+
+    assertThrows(IOException.class, () -> ModernInstallerProfileReader.read(installer));
+  }
+
+  @Test
   void stillRejectsNonCleanroomVersionWithoutParent() throws Exception {
     JsonObject version =
         json(new String(version("loader-1", "x"), StandardCharsets.UTF_8)).getAsJsonObject();

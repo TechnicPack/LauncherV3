@@ -36,12 +36,26 @@ public class JavaUtils {
     return "arm64".equals(normalizeNativeArchitecture(OS_ARCH));
   }
 
+  /**
+   * Maps architecture names used by Java, Mojang and Maven metadata to a canonical family: {@code
+   * x64}, {@code x86}, {@code arm64} or {@code arm32}. Returns null for any other architecture.
+   */
   public static String normalizeNativeArchitecture(String osArch) {
     if (osArch == null || osArch.isEmpty()) {
       return null;
     }
 
     String normalized = osArch.toLowerCase(Locale.ROOT);
+    if ("amd64".equals(normalized) || "x86_64".equals(normalized) || "x64".equals(normalized)) {
+      return "x64";
+    }
+    if ("x86".equals(normalized)
+        || "i386".equals(normalized)
+        || "i486".equals(normalized)
+        || "i586".equals(normalized)
+        || "i686".equals(normalized)) {
+      return "x86";
+    }
     if ("aarch64".equals(normalized) || "arm64".equals(normalized)) {
       return "arm64";
     }

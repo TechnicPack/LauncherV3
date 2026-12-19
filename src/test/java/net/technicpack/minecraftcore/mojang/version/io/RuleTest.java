@@ -56,13 +56,41 @@ class RuleTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"x64, true", "x86, false", "arm64, false"})
-  void matchesLwjglArchitectureNamesAgainstAmd64(String arch, boolean allowed) throws Exception {
+  @CsvSource({
+    "amd64, x64, true",
+    "x86_64, x64, true",
+    "x64, x64, true",
+    "amd64, x86, false",
+    "x86_64, x86, false",
+    "x86, x86, true",
+    "i386, x86, true",
+    "i686, x86, true",
+    "x86, x64, false",
+    "aarch64, arm64, true",
+    "arm64, arm64, true",
+    "aarch64, x64, false",
+    "arm, arm32, true",
+    "armv7l, arm32, true",
+    "arm32, arm32, true",
+    "arm, arm64, false",
+    "aarch64, arm32, false",
+    "ppc64le, ppc64, true",
+    "ppc64le, x64, false"
+  })
+  void matchesArchitectureFamiliesExactly(String javaArch, String ruleArch, boolean allowed)
+      throws Exception {
     Rule rule =
         MojangUtils.getGson()
-            .fromJson("{\"action\":\"allow\",\"os\":{\"arch\":\"" + arch + "\"}}", Rule.class);
+            .fromJson("{\"action\":\"allow\",\"os\":{\"arch\":\"" + ruleArch + "\"}}", Rule.class);
 
-    withOs("Windows 10", "10.0.19045", () -> assertEquals(allowed, isAllowable(rule)));
+    withOs(
+        "Windows 10",
+        "10.0.19045",
+        () ->
+            assertEquals(
+                allowed,
+                Rule.isAllowable(
+                    Collections.singletonList(rule), null, new FakeJavaRuntime(javaArch))));
   }
 
   private static Rule rangeRule(String bounds) {
@@ -205,6 +233,16 @@ class RuleTest {
   }
 
   private static final class FakeJavaRuntime implements IJavaRuntime {
+    private final String osArch;
+
+    private FakeJavaRuntime() {
+      this("amd64");
+    }
+
+    private FakeJavaRuntime(String osArch) {
+      this.osArch = osArch;
+    }
+
     @Override
     public File getExecutableFile() {
       return new File("java");
@@ -222,7 +260,7 @@ class RuleTest {
 
     @Override
     public String getOsArch() {
-      return "amd64";
+      return osArch;
     }
 
     @Override

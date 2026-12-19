@@ -54,6 +54,7 @@ public class MojangUtils {
   private static final HttpTransport HTTP_TRANSPORT = LauncherTls.createHttpTransport();
   private static final JsonFactory JSON_FACTORY = new GsonFactory();
   private static final HttpRequestFactory REQUEST_FACTORY;
+  private static final Pattern CLEANROOM_VERSION_ID = Pattern.compile("^Cleanroom-[0-9]");
   private static final Pattern WINDOWS_DEVICE_NAME =
       Pattern.compile("(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?", Pattern.CASE_INSENSITIVE);
 
@@ -138,10 +139,12 @@ public class MojangUtils {
    * {@code Cleanroom-<version>}, with its own Foundation bootstrap as the main class.
    */
   public static boolean hasCleanroom(IMinecraftVersionInfo version) {
-    Pattern p = Pattern.compile("^Cleanroom-[0-9]");
-    Matcher m = p.matcher(version.getId());
+    return isCleanroomVersionId(version.getId());
+  }
 
-    return m.lookingAt();
+  /** Whether a version ID names a Cleanroom release: {@code Cleanroom-} followed by a digit. */
+  public static boolean isCleanroomVersionId(String id) {
+    return id != null && CLEANROOM_VERSION_ID.matcher(id).lookingAt();
   }
 
   /**

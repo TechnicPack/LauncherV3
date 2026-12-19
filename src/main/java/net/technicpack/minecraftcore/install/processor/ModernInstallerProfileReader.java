@@ -130,7 +130,7 @@ public final class ModernInstallerProfileReader {
     return id != null
         && id.isJsonPrimitive()
         && id.getAsJsonPrimitive().isString()
-        && id.getAsString().startsWith("Cleanroom-");
+        && MojangUtils.isCleanroomVersionId(id.getAsString());
   }
 
   private static int readSpec(JsonElement element) throws IOException {
