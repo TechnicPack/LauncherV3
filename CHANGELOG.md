@@ -17,6 +17,8 @@ If master advances during rollover, the workflow fails its push rather than reba
 
 ## [Unreleased]
 
+## [v4.0-1184] - 2026-12-19
+
 ### Added
 
 - Modpack authors can use the Cleanroom installer directly as `modpack.jar` for Minecraft 1.12.2, without
@@ -558,7 +560,8 @@ If master advances during rollover, the workflow fails its push rather than reba
 For the full list of historical stable releases (pre-dating this file), see [HISTORY.md](HISTORY.md) or the
 [Releases page](https://github.com/TechnicPack/LauncherV3/releases).
 
-[Unreleased]: https://github.com/TechnicPack/LauncherV3/compare/v4.0-1183...HEAD
+[Unreleased]: https://github.com/TechnicPack/LauncherV3/compare/v4.0-1184...HEAD
+[v4.0-1184]: https://github.com/TechnicPack/LauncherV3/compare/v4.0-1183...v4.0-1184
 [v4.0-1183]: https://github.com/TechnicPack/LauncherV3/compare/v4.0-1182...v4.0-1183
 [v4.0-1182]: https://github.com/TechnicPack/LauncherV3/compare/v4.0-1180...v4.0-1182
 [v4.0-1180]: https://github.com/TechnicPack/LauncherV3/compare/v4.0-1176...v4.0-1180
