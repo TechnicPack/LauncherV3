@@ -24,6 +24,15 @@ class MojangUtilsModLoaderTest {
   }
 
   @Test
+  void cleanroomVersionIdRequiresADigitAfterThePrefix() {
+    assertTrue(MojangUtils.isCleanroomVersionId("Cleanroom-0.7.21-alpha"));
+    assertFalse(MojangUtils.isCleanroomVersionId("Cleanroom-evil"));
+    assertFalse(MojangUtils.isCleanroomVersionId("Cleanroom-"));
+    assertFalse(MojangUtils.isCleanroomVersionId("cleanroom-0.7.21"));
+    assertFalse(MojangUtils.isCleanroomVersionId(null));
+  }
+
+  @Test
   void keepsExistingModernLoaderDetection() {
     assertTrue(MojangUtils.hasModernModLoader(version("1.12.2-forge-14.23.5.2864")));
     assertTrue(MojangUtils.hasModernModLoader(version("neoforge-21.1.1")));

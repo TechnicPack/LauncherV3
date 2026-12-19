@@ -17,6 +17,11 @@ If master advances during rollover, the workflow fails its push rather than reba
 
 ## [Unreleased]
 
+### Added
+
+- Modpack authors can use the Cleanroom installer directly as `modpack.jar` for Minecraft 1.12.2, without
+  Reloader. The launcher now selects Cleanroom's Java 25 runtime and loads its LWJGL 3 natives automatically.
+
 ## [v4.0-1183] - 2026-11-28
 
 ### Fixed

@@ -13,6 +13,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -30,6 +31,7 @@ import net.technicpack.minecraftcore.microsoft.auth.MicrosoftUser;
 import net.technicpack.minecraftcore.mojang.version.IMinecraftVersionInfo;
 import net.technicpack.minecraftcore.mojang.version.chain.ChainedMinecraftVersionInfo;
 import net.technicpack.minecraftcore.mojang.version.io.MinecraftVersionInfo;
+import net.technicpack.minecraftcore.mojang.version.io.VersionJavaInfo;
 import net.technicpack.minecraftcore.mojang.version.io.argument.Argument;
 import net.technicpack.utilslib.OperatingSystem;
 import org.apache.commons.text.StringSubstitutor;
@@ -155,6 +157,89 @@ class MinecraftLauncherTest {
             .filter(index -> commands.get(index).equals("--tweakClass"))
             .mapToObj(index -> commands.get(index + 1))
             .collect(Collectors.toList()));
+  }
+
+  @Test
+  void cleanroomClasspathHasBaseAndMatchingNativeLwjglJarsOnly() throws Exception {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir.resolve("cleanroom"));
+    ModpackModel pack = createPack(fileSystem);
+    ChainedMinecraftVersionInfo version = cleanroomVersion();
+    Path libraries = fileSystem.getLibrariesDirectory();
+    Path base = writeFile(libraries.resolve("org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3.jar"));
+    Path windows =
+        writeFile(libraries.resolve("org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3-natives-windows.jar"));
+    writeFile(libraries.resolve("org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3-natives-windows-arm64.jar"));
+    writeFile(libraries.resolve("org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3-natives-windows-x86.jar"));
+    writeFile(libraries.resolve("org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3-natives-linux.jar"));
+    writeFile(libraries.resolve("org/lwjgl/lwjgl/lwjgl/2.9.4/lwjgl-2.9.4.jar"));
+    writeFile(pack.getBinDir().toPath().resolve("modpack.jar"));
+    Path alias = MojangUtils.getModernLaunchJar(pack.getBinDir().toPath(), version.getId());
+    writeFile(alias);
+
+    List<String> commands = new ArrayList<>();
+    withOs(
+        "Windows 10",
+        "10.0.19045",
+        () -> commands.addAll(buildCommands(fileSystem, pack, version)));
+
+    assertEquals(
+        List.of(base.toString(), windows.toString(), alias.toString()),
+        Arrays.asList(valueAfter(commands, "-cp").split(Pattern.quote(File.pathSeparator))));
+    assertEquals("Cleanroom-0.7.21-alpha", valueAfter(commands, "--version"));
+  }
+
+  @Test
+  void cleanroomJavaMetadataOverridesVanillaJavaMetadata() {
+    VersionJavaInfo java = cleanroomVersion().getMojangRuntimeInformation();
+
+    assertEquals("java-runtime-epsilon", java.getComponent());
+    assertEquals(25, java.getMajorVersion());
+  }
+
+  private static ChainedMinecraftVersionInfo cleanroomVersion() {
+    String lwjgl = "\"name\":\"org.lwjgl:lwjgl:3.4.3\"";
+    MinecraftVersionInfo child =
+        version(
+            "{\"id\":\"Cleanroom-0.7.21-alpha\",\"inheritsFrom\":\"1.12.2\",\"type\":\"release\","
+                + "\"mainClass\":\"top.outlands.foundation.boot.Foundation\","
+                + "\"javaVersion\":{\"component\":\"java-runtime-epsilon\",\"majorVersion\":25},"
+                + "\"libraries\":["
+                + "{"
+                + lwjgl
+                + "},"
+                + nativeLwjgl(lwjgl, "windows", "natives-windows", "x64")
+                + ","
+                + nativeLwjgl(lwjgl, "windows", "natives-windows-arm64", "arm64")
+                + ","
+                + nativeLwjgl(lwjgl, "windows", "natives-windows-x86", "x86")
+                + ","
+                + nativeLwjgl(lwjgl, "linux", "natives-linux", "x64")
+                + "],\"arguments\":{\"jvm\":[\"-cp\",\"${classpath}\"],"
+                + "\"game\":[\"--version\",\"${version_name}\"]}}");
+    MinecraftVersionInfo vanilla =
+        version(
+            "{\"id\":\"1.12.2\",\"type\":\"release\",\"mainClass\":\"net.minecraft.client.main.Main\","
+                + "\"javaVersion\":{\"component\":\"jre-legacy\",\"majorVersion\":8},"
+                + "\"libraries\":[{\"name\":\"org.lwjgl.lwjgl:lwjgl:2.9.4\"}],"
+                + "\"arguments\":{\"jvm\":[],\"game\":[]}}");
+    ChainedMinecraftVersionInfo chained = new ChainedMinecraftVersionInfo(child);
+    chained.addVersionToChain(vanilla);
+    chained.setJavaRuntime(new FakeJavaRuntime());
+    return chained;
+  }
+
+  private static String nativeLwjgl(String name, String os, String classifier, String arch) {
+    return "{"
+        + name
+        + ",\"natives\":{\""
+        + os
+        + "\":\""
+        + classifier
+        + "\"},\"rules\":[{\"action\":\"allow\",\"os\":{\"name\":\""
+        + os
+        + "\",\"arch\":\""
+        + arch
+        + "\"}}]}";
   }
 
   @Test

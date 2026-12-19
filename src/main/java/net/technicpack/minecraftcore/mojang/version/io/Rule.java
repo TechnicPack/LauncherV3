@@ -30,6 +30,7 @@ import java.util.regex.Pattern;
 import net.technicpack.launchercore.launch.java.IJavaRuntime;
 import net.technicpack.minecraftcore.launch.ILaunchOptions;
 import net.technicpack.minecraftcore.launch.WindowType;
+import net.technicpack.utilslib.JavaUtils;
 import net.technicpack.utilslib.OSUtils;
 import net.technicpack.utilslib.OperatingSystem;
 
@@ -231,16 +232,15 @@ public class Rule {
           && (arch == null || matchesArch(archProp, arch.toLowerCase(Locale.ROOT)));
     }
 
-    // LWJGL 3 metadata uses "x64" and "arm64", which Java reports as amd64/x86_64 and aarch64.
+    // Compare architecture families exactly (x86_64 must never match x86); only unknown
+    // architectures fall back to the historical substring match.
     private static boolean matchesArch(String javaArch, String ruleArch) {
-      switch (ruleArch) {
-        case "x64":
-          return javaArch.equals("amd64") || javaArch.equals("x86_64");
-        case "arm64":
-          return javaArch.equals("aarch64") || javaArch.equals("arm64");
-        default:
-          return javaArch.contains(ruleArch);
+      String java = JavaUtils.normalizeNativeArchitecture(javaArch);
+      String rule = JavaUtils.normalizeNativeArchitecture(ruleArch);
+      if (java == null && rule == null) {
+        return javaArch.contains(ruleArch);
       }
+      return Objects.equals(java, rule);
     }
 
     @Override
