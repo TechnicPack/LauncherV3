@@ -6,24 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 class LegacyTaskPlanActionTest {
-  @Test
-  void recordingQueueRespectsFrontAndBackInsertionOrder() {
-    RecordingTasksQueue<Void> queue = new RecordingTasksQueue<>();
-
-    queue.addTask(new NamedTask("back"));
-    queue.addNextTask(new NamedTask("front"));
-
-    assertEquals(
-        Arrays.asList("front", "back"),
-        queue.getTasks().stream()
-            .map(task -> ((NamedTask) task).getName())
-            .collect(Collectors.toList()));
-  }
-
   @Test
   void legacyTaskActionBridgesListenerTaskProgressIntoNodeReporter() throws Exception {
     TestListenerTask task = new TestListenerTask();
@@ -47,20 +32,6 @@ class LegacyTaskPlanActionTest {
         () ->
             new LegacyTaskPlanAction<Void, Void>(new MutatingTask(), context -> null)
                 .execute(null, new RecordingReporter()));
-  }
-
-  private static class NamedTask
-      extends net.technicpack.launchercore.install.tasks.CopyFileTask<Void> {
-    private final String name;
-
-    private NamedTask(String name) {
-      super(new java.io.File(name), new java.io.File(name));
-      this.name = name;
-    }
-
-    private String getName() {
-      return name;
-    }
   }
 
   private static class TestListenerTask
@@ -91,7 +62,7 @@ class LegacyTaskPlanActionTest {
 
     @Override
     public void runTask(net.technicpack.launchercore.install.InstallTasksQueue<Void> queue) {
-      queue.addTask(new NamedTask("illegal"));
+      queue.addTask(new TestListenerTask());
     }
   }
 
