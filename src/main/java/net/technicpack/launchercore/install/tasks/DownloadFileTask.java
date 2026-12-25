@@ -64,10 +64,6 @@ public class DownloadFileTask<T> extends ListenerTask<T> {
     this.taskDescription = taskDescription;
   }
 
-  protected File getDestination() {
-    return destination;
-  }
-
   /**
    * @param decompressor See {@link CompressorStreamFactory#createCompressorInputStream(String,
    *     InputStream)}

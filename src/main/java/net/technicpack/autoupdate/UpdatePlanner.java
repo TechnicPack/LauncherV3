@@ -2,10 +2,12 @@ package net.technicpack.autoupdate;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.IllegalFormatException;
 import java.util.Objects;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 import net.technicpack.autoupdate.io.LauncherResource;
 import net.technicpack.autoupdate.io.StreamVersion;
 import net.technicpack.launcher.io.LauncherFileSystem;
@@ -23,6 +25,8 @@ import org.apache.commons.compress.compressors.CompressorStreamFactory;
 public class UpdatePlanner {
   private static final String DOWNLOADS_PHASE = "downloads";
   private static final String ACTIONS_PHASE = "actions";
+  private static final Pattern WINDOWS_DEVICE =
+      Pattern.compile("(?i)(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\\..*)?");
 
   private final LauncherFileSystem fileSystem;
 
@@ -44,18 +48,17 @@ public class UpdatePlanner {
     }
 
     for (LauncherResource resource : version.getResources()) {
+      String filename = resource.getFilename();
+      File targetFile = resolveResource(filename);
       IFileVerifier verifier = createFileVerifier(resource);
-      String resourceDescription = request.getLauncherAssetDescription(resource.getFilename());
-
-      File targetFile =
-          fileSystem.getLauncherAssetsDirectory().resolve(resource.getFilename()).toFile();
 
       if (targetFile.exists() && verifier != null && verifier.isFileValid(targetFile)) {
         continue;
       }
 
+      String resourceDescription = request.getLauncherAssetDescription(filename);
       builder.addNode(
-          getResourceNodeId(resource),
+          "download-resource-" + filename,
           DOWNLOADS_PHASE,
           resourceDescription,
           1.0f,
@@ -169,8 +172,21 @@ public class UpdatePlanner {
     return null;
   }
 
-  private static String getResourceNodeId(LauncherResource resource) {
-    return "download-resource-" + resource.getFilename();
+  private File resolveResource(String filename) throws DownloadException {
+    // The update manifest names individual assets, never paths, on every platform.
+    if (filename == null
+        || !filename.matches("[a-zA-Z0-9_+-][a-zA-Z0-9._+-]*")
+        || filename.contains("..")
+        || filename.endsWith(".")
+        || WINDOWS_DEVICE.matcher(filename).matches()) {
+      throw new DownloadException("Invalid launcher resource filename.");
+    }
+
+    Path target = fileSystem.getLauncherAssetsDirectory().resolve(filename);
+    if (Files.isSymbolicLink(target)) {
+      throw new DownloadException("Launcher resource is a symbolic link: " + filename);
+    }
+    return target.toFile();
   }
 
   public static class UpdateContext {

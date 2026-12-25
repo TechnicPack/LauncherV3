@@ -17,6 +17,10 @@ If master advances during rollover, the workflow fails its push rather than reba
 
 ## [Unreleased]
 
+### Security
+
+- The updater now rejects unsafe resource filenames that could direct downloads outside the launcher assets folder.
+
 ## [v4.0-1184] - 2026-12-19
 
 ### Added

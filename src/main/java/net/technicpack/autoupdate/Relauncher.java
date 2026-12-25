@@ -81,10 +81,6 @@ public class Relauncher {
     return currentBuild;
   }
 
-  public String getStreamName() {
-    return stream;
-  }
-
   public void setUpdated() {
     didUpdate = true;
   }

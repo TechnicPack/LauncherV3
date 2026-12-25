@@ -1,23 +1,103 @@
 package net.technicpack.autoupdate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.google.gson.Gson;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import net.technicpack.autoupdate.io.StreamVersion;
 import net.technicpack.launcher.io.LauncherFileSystem;
+import net.technicpack.launchercore.exception.DownloadException;
 import net.technicpack.launchercore.install.plan.ExecutionPlan;
 import net.technicpack.launchercore.install.plan.PlanNode;
 import net.technicpack.rest.RestfulAPIException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class UpdatePlannerTest {
   @TempDir Path tempDir;
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(
+      strings = {
+        " ",
+        ".",
+        "..",
+        "../outside",
+        "..\\outside",
+        "nested/font.ttf",
+        "nested\\font.ttf",
+        "/absolute",
+        "C:\\absolute",
+        "C:relative",
+        "\\\\server\\share\\font.ttf",
+        "font.ttf:stream",
+        "font.ttf.",
+        "font.ttf ",
+        "NUL",
+        "con.ttf",
+        "COM1.ttf",
+        "font\0.ttf"
+      })
+  void rejectsUnsafeResourceNamesBeforePlanningDownloads(String filename) {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir);
+    assertThrows(DownloadException.class, () -> planResource(fileSystem, filename));
+  }
+
+  @Test
+  void rejectsResourceSymlinksBeforeVerifyingOrReplacingFiles() throws Exception {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir);
+    Path outside = Files.createFile(tempDir.resolve("outside"));
+    try {
+      Files.createSymbolicLink(
+          fileSystem.getLauncherAssetsDirectory().resolve("font.ttf"), outside);
+    } catch (UnsupportedOperationException | FileSystemException unavailable) {
+      assumeTrue(false, "Symbolic links unavailable: " + unavailable);
+    }
+
+    assertThrows(DownloadException.class, () -> planResource(fileSystem, "font.ttf"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"OpenSans+Cyberbit.ttf", "Raleway+FireflySung.ttf"})
+  void preservesPublishedFontNames(String filename) throws Exception {
+    ExecutionPlan<UpdatePlanner.UpdateContext> plan =
+        planResource(new LauncherFileSystem(tempDir), filename);
+    assertEquals("download-resource-" + filename, plan.getNodes().iterator().next().getId());
+  }
+
+  private ExecutionPlan<UpdatePlanner.UpdateContext> planResource(
+      LauncherFileSystem fileSystem, String filename) throws Exception {
+    StreamVersion version =
+        parseVersion(
+            "{\"build\":5,\"resources\":[{\"filename\":"
+                + new Gson().toJson(filename)
+                + ",\"url\":\"https://example.invalid/font.ttf\"}]}");
+    UpdatePlanner.UpdatePlanRequest request =
+        new UpdatePlanner.UpdatePlanRequest(
+            "stable4",
+            5,
+            false,
+            false,
+            "/tmp/launcher.jar",
+            tempDir.resolve("temp.jar"),
+            "Launcher Update",
+            "Launching mover...",
+            "Downloading: %s",
+            "Launcher Update");
+    return new UpdatePlanner(fileSystem).planUpdater(new FixedUpdateStream(version), request);
+  }
 
   @Test
   void plannerIncludesResourceDownloadsAndMoverLaunchBeforeExecutionStarts() throws Exception {
