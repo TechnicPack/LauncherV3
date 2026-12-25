@@ -1870,6 +1870,22 @@ class ImmutableInstallerPlannerTest {
   }
 
   @Test
+  void rejectsLinkedMinecraftCacheJarBeforeInstallation() throws Exception {
+    Assumptions.assumeTrue(OperatingSystem.getOperatingSystem() == OperatingSystem.LINUX);
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir.resolve("launcher"));
+    ImmutableInstallerPlanner.InstallExecutionContext context =
+        new ImmutableInstallerPlanner.InstallExecutionContext();
+    context.setResolvedVersion(
+        MojangUtils.getGson().fromJson(vanillaVersionJson("1.20.1"), MinecraftVersionInfo.class));
+    ImmutableInstallerPlanner planner = makeMinimalPlanner(fileSystem);
+    Files.createSymbolicLink(
+        fileSystem.getCacheDirectory().resolve("minecraft_1.20.1.jar"),
+        Files.createFile(tempDir.resolve("outside.jar")));
+
+    assertThrows(IOException.class, () -> planner.buildInstallPlan(context));
+  }
+
+  @Test
   void preparesCanonicalNativeAliasAndCleansOnlyManagedBinState() throws Exception {
     LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir.resolve("launcher-alias"));
     ModpackModel pack = createDiscoveryPack(fileSystem);

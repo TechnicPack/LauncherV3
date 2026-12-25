@@ -170,9 +170,17 @@ public class Installer {
     }
 
     Modpack modpackData = packInfo.getModpack(build);
-    if (modpackData.getGameVersion() == null) {
+    String version = modpackData.getGameVersion();
+    if (version == null) {
       throw new InstallException(
           "No game version found for modpack, cannot install or launch modpack.");
+    }
+    // Versions become cache filenames. Older releases include spaces, e.g. "1.14 Pre-Release 1".
+    if (!version.matches("[a-zA-Z0-9][a-zA-Z0-9._+ -]*")
+        || version.contains("..")
+        || version.endsWith(".")
+        || version.endsWith(" ")) {
+      throw new InstallException("Invalid Minecraft version in modpack metadata.");
     }
 
     installer.preparePack(pack);

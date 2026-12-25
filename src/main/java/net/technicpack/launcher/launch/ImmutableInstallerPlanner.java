@@ -355,6 +355,12 @@ class ImmutableInstallerPlanner {
           (installContext, reporter) -> installVersionLibraries(installContext, reporter));
     }
 
+    Path cache = fileSystem.getCacheDirectory();
+    Path clientJar = cache.resolve("minecraft_" + minecraftVersion + ".jar").normalize();
+    if (!clientJar.startsWith(cache) || Files.isSymbolicLink(clientJar)) {
+      throw new IOException("Unsafe Minecraft client cache path.");
+    }
+    InstallerArtifactStore.checkedPath(fileSystem.getRootDirectory(), clientJar);
     builder.addNode(
         "install-minecraft",
         INSTALL_MINECRAFT_PHASE,
@@ -362,8 +368,7 @@ class ImmutableInstallerPlanner {
         1.0f,
         validationDependencies,
         new LegacyTaskPlanAction<InstallExecutionContext, IMinecraftVersionInfo>(
-            new InstallMinecraftIfNecessaryTask(
-                pack, minecraftVersion, fileSystem.getCacheDirectory(), jarRegenerationRequired),
+            new InstallMinecraftIfNecessaryTask(pack, clientJar, jarRegenerationRequired),
             InstallExecutionContext::getResolvedVersion));
     if (MojangUtils.hasModernModLoader(context.getResolvedVersion())) {
       builder.addNode(
@@ -372,7 +377,8 @@ class ImmutableInstallerPlanner {
           "Preparing native mod loader launch",
           1.0f,
           Collections.singletonList("install-minecraft"),
-          (installContext, reporter) -> prepareModernLaunchJar(installContext, reporter));
+          (installContext, reporter) ->
+              prepareModernLaunchJar(installContext, clientJar, reporter));
     }
 
     builder.addNode(
@@ -414,9 +420,7 @@ class ImmutableInstallerPlanner {
                     new ModernInstallerEngine.Request(
                         fileSystem.getRootDirectory(),
                         pack.getBinDir().toPath().resolve("modpack.jar"),
-                        fileSystem
-                            .getCacheDirectory()
-                            .resolve("minecraft_" + minecraftVersion + ".jar"),
+                        clientJar,
                         installContext.getModernInstallerProfile(),
                         installContext.getArtifactPlan(),
                         runtime,
@@ -459,7 +463,7 @@ class ImmutableInstallerPlanner {
   }
 
   private void prepareModernLaunchJar(
-      InstallExecutionContext context, NodeProgressReporter reporter)
+      InstallExecutionContext context, Path source, NodeProgressReporter reporter)
       throws IOException, InterruptedException {
     IMinecraftVersionInfo version = context.getResolvedVersion();
     Download client = version.getDownloads() == null ? null : version.getDownloads().forClient();
@@ -472,11 +476,6 @@ class ImmutableInstallerPlanner {
         InstallerArtifactStore.checkedPath(
             pack.getBinDir().toPath(),
             MojangUtils.getModernLaunchJar(pack.getBinDir().toPath(), version.getId()));
-    Path source =
-        InstallerArtifactStore.checkedPath(
-            fileSystem.getRootDirectory(),
-            MavenCoordinate.resolve(
-                fileSystem.getCacheDirectory(), "minecraft_" + minecraftVersion + ".jar"));
     SHA1FileVerifier verifier = new SHA1FileVerifier(client.getSha1());
     try (ModernInstallerLock ignored =
         ModernInstallerLock.acquire(fileSystem.getCacheDirectory(), cancellationCheck)) {

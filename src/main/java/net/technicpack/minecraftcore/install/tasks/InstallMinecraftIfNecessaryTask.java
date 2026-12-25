@@ -45,16 +45,14 @@ import net.technicpack.utilslib.Utils;
 
 public class InstallMinecraftIfNecessaryTask extends ListenerTask<IMinecraftVersionInfo> {
 
-  private ModpackModel pack;
-  private String minecraftVersion;
-  private Path cacheDirectory;
-  private boolean forceRegeneration;
+  private final ModpackModel pack;
+  private final Path originalJar;
+  private final boolean forceRegeneration;
 
   public InstallMinecraftIfNecessaryTask(
-      ModpackModel pack, String minecraftVersion, Path cacheDirectory, boolean forceRegeneration) {
+      ModpackModel pack, Path originalJar, boolean forceRegeneration) {
     this.pack = pack;
-    this.minecraftVersion = minecraftVersion;
-    this.cacheDirectory = cacheDirectory;
+    this.originalJar = originalJar;
     this.forceRegeneration = forceRegeneration;
   }
 
@@ -82,8 +80,6 @@ public class InstallMinecraftIfNecessaryTask extends ListenerTask<IMinecraftVers
 
     String url = dls.forClient().getUrl();
     IFileVerifier verifier = new SHA1FileVerifier(dls.forClient().getSha1());
-
-    Path originalJar = cacheDirectory.resolve(String.format("minecraft_%s.jar", minecraftVersion));
 
     boolean regenerate = forceRegeneration;
 

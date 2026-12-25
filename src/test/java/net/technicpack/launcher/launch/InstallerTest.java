@@ -144,13 +144,58 @@ class InstallerTest {
     assertEquals(0, modpackInstaller.preparePackCalls);
   }
 
-  @Test
-  void preparePackForInstallReturnsResolvedModpackAfterPreparingPack() throws Exception {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        " ",
+        ".",
+        "..",
+        "1.20/../../outside",
+        "1.20\\..\\..\\outside",
+        "a/b",
+        "a\\b",
+        "/absolute",
+        "C:\\absolute",
+        "C:relative",
+        "1.20:stream",
+        "1.20\0",
+        "1.20.",
+        "1.20 "
+      })
+  void rejectsUnsafeGameVersionsBeforePreparingPack(String version) {
     RecordingModpackInstaller modpackInstaller = new RecordingModpackInstaller();
     Installer installer = new Installer(null, null, modpackInstaller, null, null, null);
-    Modpack modpack =
-        new com.google.gson.Gson()
-            .fromJson("{\"minecraft\":\"1.20.1\",\"mods\":[]}", Modpack.class);
+    TestModpackModel pack = new TestModpackModel(new TestPackInfo(packWithVersion(version)));
+
+    assertThrows(
+        InstallException.class, () -> installer.preparePackForInstall(pack, "recommended"));
+    assertEquals(0, modpackInstaller.preparePackCalls);
+  }
+
+  private static Modpack packWithVersion(String version) {
+    com.google.gson.Gson gson = new com.google.gson.Gson();
+    return gson.fromJson("{\"minecraft\":" + gson.toJson(version) + ",\"mods\":[]}", Modpack.class);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "1.20.1",
+        "24w14potato",
+        "1.14 Pre-Release 1",
+        "3D Shareware v1.34",
+        "b1.7.3",
+        "a1.2.3_04",
+        "1.21-rc1",
+        "20w14infinite",
+        "1.20.1+custom"
+      })
+  void preparePackForInstallReturnsResolvedModpackAfterPreparingPack(String version)
+      throws Exception {
+    RecordingModpackInstaller modpackInstaller = new RecordingModpackInstaller();
+    Installer installer = new Installer(null, null, modpackInstaller, null, null, null);
+    Modpack modpack = packWithVersion(version);
     TestModpackModel pack = new TestModpackModel(new TestPackInfo(modpack));
 
     assertSame(modpack, installer.preparePackForInstall(pack, "recommended"));
