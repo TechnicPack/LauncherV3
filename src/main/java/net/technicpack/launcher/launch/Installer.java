@@ -175,16 +175,21 @@ public class Installer {
       throw new InstallException(
           "No game version found for modpack, cannot install or launch modpack.");
     }
-    // Versions become cache filenames. Older releases include spaces, e.g. "1.14 Pre-Release 1".
-    if (!version.matches("[a-zA-Z0-9][a-zA-Z0-9._+ -]*")
-        || version.contains("..")
-        || version.endsWith(".")
-        || version.endsWith(" ")) {
+    if (!isValidGameVersion(version)) {
       throw new InstallException("Invalid Minecraft version in modpack metadata.");
     }
 
     installer.preparePack(pack);
     return modpackData;
+  }
+
+  static boolean isValidGameVersion(String version) {
+    // Versions become cache filenames. Older releases include spaces, e.g. "1.14 Pre-Release 1".
+    return version != null
+        && version.matches("[a-zA-Z0-9][a-zA-Z0-9._+ -]*")
+        && !version.contains("..")
+        && !version.endsWith(".")
+        && !version.endsWith(" ");
   }
 
   private static void logRuntimeOverrideLaunch(

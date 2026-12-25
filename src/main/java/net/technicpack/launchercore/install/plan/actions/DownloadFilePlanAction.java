@@ -2,9 +2,12 @@ package net.technicpack.launchercore.install.plan.actions;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.stream.Collectors;
@@ -61,6 +64,12 @@ public class DownloadFilePlanAction<TContext> implements PlanNodeAction<TContext
     } else {
       downloadFileVerifier = fileVerifier;
       tempDestination = this.destination;
+    }
+
+    if (Files.isSymbolicLink(this.destination.toPath())
+        || (needsDecompression && Files.isSymbolicLink(tempDestination.toPath()))) {
+      throw new DownloadException(
+          "Download target must not be a symbolic link: " + this.destination.getName());
     }
 
     reporter.updateCurrentItem(taskDescription, CurrentItemMode.INDETERMINATE, null);
@@ -142,34 +151,49 @@ public class DownloadFilePlanAction<TContext> implements PlanNodeAction<TContext
     Utils.getLogger()
         .fine("Decompressing " + tempDestination.getAbsolutePath() + " using " + decompressor);
 
-    try (FileInputStream fis = new FileInputStream(tempDestination);
-        CompressorInputStream cis =
-            new CompressorStreamFactory().createCompressorInputStream(decompressor, fis);
-        FileOutputStream fos = new FileOutputStream(this.destination)) {
-      byte[] buffer = new byte[65536];
-      int n;
-      while ((n = cis.read(buffer)) != -1) {
-        fos.write(buffer, 0, n);
+    Path destinationPath = this.destination.toPath().toAbsolutePath().normalize();
+    Path staged = Files.createTempFile(destinationPath.getParent(), ".download-", ".tmp");
+    try {
+      try (FileInputStream fis = new FileInputStream(tempDestination);
+          CompressorInputStream cis =
+              new CompressorStreamFactory().createCompressorInputStream(decompressor, fis);
+          OutputStream fos = Files.newOutputStream(staged)) {
+        byte[] buffer = new byte[65536];
+        int n;
+        while ((n = cis.read(buffer)) != -1) {
+          fos.write(buffer, 0, n);
+        }
+      } catch (CompressorException e) {
+        throw new DownloadException("Failed to decompress " + tempDestination.getName(), e);
       }
-    } catch (CompressorException e) {
-      throw new DownloadException("Failed to decompress " + tempDestination.getName(), e);
+
+      if (this.fileVerifier != null && !this.fileVerifier.isFileValid(staged)) {
+        throw new DownloadException("Failed to download " + this.destination.getAbsolutePath());
+      }
+
+      try {
+        Files.move(
+            staged,
+            destinationPath,
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING);
+      } catch (AtomicMoveNotSupportedException ignored) {
+        Files.move(staged, destinationPath, StandardCopyOption.REPLACE_EXISTING);
+      }
+    } catch (IOException | RuntimeException | Error failure) {
+      try {
+        Files.deleteIfExists(staged);
+      } catch (IOException cleanupFailure) {
+        failure.addSuppressed(cleanupFailure);
+      }
+      throw failure;
     }
 
-    if (this.fileVerifier.isFileValid(this.destination)) {
-      try {
-        Files.delete(tempDestination.toPath());
-      } catch (IOException e) {
-        throw new DownloadException(
-            "Failed to delete temporary file " + tempDestination.getAbsolutePath(), e);
-      }
-    } else {
-      try {
-        Files.delete(this.destination.toPath());
-      } catch (IOException e) {
-        throw new DownloadException(
-            "Failed to delete broken downloaded file " + this.destination.getAbsolutePath(), e);
-      }
-      throw new DownloadException("Failed to download " + this.destination.getAbsolutePath());
+    try {
+      Files.delete(tempDestination.toPath());
+    } catch (IOException e) {
+      throw new DownloadException(
+          "Failed to delete temporary file " + tempDestination.getAbsolutePath(), e);
     }
   }
 

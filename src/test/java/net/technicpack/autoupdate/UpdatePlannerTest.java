@@ -69,6 +69,52 @@ class UpdatePlannerTest {
     assertThrows(DownloadException.class, () -> planResource(fileSystem, "font.ttf"));
   }
 
+  @Test
+  void rejectsResourceTempSymlinksForCompressedResources() throws Exception {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir);
+    Path outside = Files.createFile(tempDir.resolve("outside-temp"));
+    try {
+      Files.createSymbolicLink(
+          fileSystem.getLauncherAssetsDirectory().resolve("font.ttf.temp"), outside);
+    } catch (UnsupportedOperationException | FileSystemException unavailable) {
+      assumeTrue(false, "Symbolic links unavailable: " + unavailable);
+    }
+
+    assertThrows(
+        DownloadException.class,
+        () -> planResource(fileSystem, "font.ttf", "https://example.invalid/font.ttf.zst"));
+  }
+
+  @Test
+  void allowsUncompressedResourceWhenTempSymlinkExists() throws Exception {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir);
+    Path outside = Files.createFile(tempDir.resolve("outside-temp"));
+    try {
+      Files.createSymbolicLink(
+          fileSystem.getLauncherAssetsDirectory().resolve("font.ttf.temp"), outside);
+    } catch (UnsupportedOperationException | FileSystemException unavailable) {
+      assumeTrue(false, "Symbolic links unavailable: " + unavailable);
+    }
+
+    ExecutionPlan<UpdatePlanner.UpdateContext> plan = planResource(fileSystem, "font.ttf");
+    assertEquals("download-resource-font.ttf", plan.getNodes().iterator().next().getId());
+  }
+
+  @Test
+  void rejectsLinkedLauncherAssetsDirectoryBeforePlanningDownloads() throws Exception {
+    Path root = tempDir.resolve("launcher-linked-assets");
+    Path outsideAssets = Files.createDirectories(tempDir.resolve("outside-assets"));
+    Files.createDirectories(root.resolve("assets"));
+    try {
+      Files.createSymbolicLink(root.resolve("assets").resolve("launcher"), outsideAssets);
+    } catch (UnsupportedOperationException | FileSystemException unavailable) {
+      assumeTrue(false, "Symbolic links unavailable: " + unavailable);
+    }
+    LauncherFileSystem fileSystem = new LauncherFileSystem(root);
+
+    assertThrows(DownloadException.class, () -> planResource(fileSystem, "font.ttf"));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"OpenSans+Cyberbit.ttf", "Raleway+FireflySung.ttf"})
   void preservesPublishedFontNames(String filename) throws Exception {
@@ -79,11 +125,19 @@ class UpdatePlannerTest {
 
   private ExecutionPlan<UpdatePlanner.UpdateContext> planResource(
       LauncherFileSystem fileSystem, String filename) throws Exception {
+    return planResource(fileSystem, filename, null);
+  }
+
+  private ExecutionPlan<UpdatePlanner.UpdateContext> planResource(
+      LauncherFileSystem fileSystem, String filename, String zstdUrl) throws Exception {
+    String zstdField = zstdUrl == null ? "" : ",\"zstdUrl\":" + new Gson().toJson(zstdUrl);
     StreamVersion version =
         parseVersion(
             "{\"build\":5,\"resources\":[{\"filename\":"
                 + new Gson().toJson(filename)
-                + ",\"url\":\"https://example.invalid/font.ttf\"}]}");
+                + ",\"url\":\"https://example.invalid/font.ttf\""
+                + zstdField
+                + "}]}");
     UpdatePlanner.UpdatePlanRequest request =
         new UpdatePlanner.UpdatePlanRequest(
             "stable4",

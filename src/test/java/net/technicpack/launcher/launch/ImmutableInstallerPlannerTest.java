@@ -20,6 +20,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -1871,18 +1872,72 @@ class ImmutableInstallerPlannerTest {
 
   @Test
   void rejectsLinkedMinecraftCacheJarBeforeInstallation() throws Exception {
-    Assumptions.assumeTrue(OperatingSystem.getOperatingSystem() == OperatingSystem.LINUX);
     LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir.resolve("launcher"));
     ImmutableInstallerPlanner.InstallExecutionContext context =
         new ImmutableInstallerPlanner.InstallExecutionContext();
     context.setResolvedVersion(
         MojangUtils.getGson().fromJson(vanillaVersionJson("1.20.1"), MinecraftVersionInfo.class));
     ImmutableInstallerPlanner planner = makeMinimalPlanner(fileSystem);
-    Files.createSymbolicLink(
+    createSymbolicLinkOrSkip(
         fileSystem.getCacheDirectory().resolve("minecraft_1.20.1.jar"),
         Files.createFile(tempDir.resolve("outside.jar")));
 
     assertThrows(IOException.class, () -> planner.buildInstallPlan(context));
+  }
+
+  @Test
+  void rejectsLinkedCacheDirectoryBeforeInstallation() throws Exception {
+    Path root = tempDir.resolve("launcher-linked-cache");
+    Path outsideCache = Files.createDirectories(tempDir.resolve("outside-cache"));
+    Files.createDirectories(root);
+    createSymbolicLinkOrSkip(root.resolve("cache"), outsideCache);
+    LauncherFileSystem fileSystem = new LauncherFileSystem(root);
+    ImmutableInstallerPlanner.InstallExecutionContext context =
+        new ImmutableInstallerPlanner.InstallExecutionContext();
+    context.setResolvedVersion(
+        MojangUtils.getGson().fromJson(vanillaVersionJson("1.20.1"), MinecraftVersionInfo.class));
+    ImmutableInstallerPlanner planner = makeMinimalPlanner(fileSystem);
+
+    assertThrows(IOException.class, () -> planner.buildInstallPlan(context));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"sub/1.20.1", "1.20/../../outside", "1.20\\..\\outside", "1.20."})
+  void rejectsUnsafeGameVersionWhenBuildingInstallPlan(String unsafeVersion) throws Exception {
+    LauncherFileSystem fileSystem = new LauncherFileSystem(tempDir.resolve("launcher-unsafe-ver"));
+    ImmutableInstallerPlanner.InstallExecutionContext context =
+        new ImmutableInstallerPlanner.InstallExecutionContext();
+    context.setResolvedVersion(
+        MojangUtils.getGson().fromJson(vanillaVersionJson("1.20.1"), MinecraftVersionInfo.class));
+    ImmutableInstallerPlanner planner =
+        new ImmutableInstallerPlanner(
+            new TestResourceLoader(),
+            new ModpackModel(
+                new InstalledPack("Test Pack", "1.0", InstalledPack.MODPACKS_DIR + "Test Pack"),
+                null,
+                null,
+                fileSystem),
+            GSON.fromJson(
+                "{\"minecraft\":" + GSON.toJson(unsafeVersion) + ",\"mods\":[]}", Modpack.class),
+            fileSystem,
+            null,
+            new TechnicSettings(),
+            null,
+            false,
+            true,
+            false,
+            () -> false,
+            runtime -> true);
+
+    assertThrows(IOException.class, () -> planner.buildInstallPlan(context));
+  }
+
+  private static void createSymbolicLinkOrSkip(Path link, Path target) throws IOException {
+    try {
+      Files.createSymbolicLink(link, target);
+    } catch (UnsupportedOperationException | FileSystemException unavailable) {
+      Assumptions.assumeTrue(false, "Symbolic links unavailable: " + unavailable);
+    }
   }
 
   @Test

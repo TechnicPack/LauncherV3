@@ -355,12 +355,18 @@ class ImmutableInstallerPlanner {
           (installContext, reporter) -> installVersionLibraries(installContext, reporter));
     }
 
-    Path cache = fileSystem.getCacheDirectory();
-    Path clientJar = cache.resolve("minecraft_" + minecraftVersion + ".jar").normalize();
-    if (!clientJar.startsWith(cache) || Files.isSymbolicLink(clientJar)) {
+    if (!Installer.isValidGameVersion(minecraftVersion)) {
+      throw new IOException("Invalid Minecraft version in modpack metadata.");
+    }
+    Path cache =
+        InstallerArtifactStore.checkedPath(
+            fileSystem.getRootDirectory(), fileSystem.getCacheDirectory());
+    Path clientJar =
+        InstallerArtifactStore.checkedPath(
+            cache, cache.resolve("minecraft_" + minecraftVersion + ".jar"));
+    if (Files.isSymbolicLink(clientJar)) {
       throw new IOException("Unsafe Minecraft client cache path.");
     }
-    InstallerArtifactStore.checkedPath(fileSystem.getRootDirectory(), clientJar);
     builder.addNode(
         "install-minecraft",
         INSTALL_MINECRAFT_PHASE,

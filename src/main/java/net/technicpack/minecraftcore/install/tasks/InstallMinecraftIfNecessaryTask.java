@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Enumeration;
@@ -83,7 +84,13 @@ public class InstallMinecraftIfNecessaryTask extends ListenerTask<IMinecraftVers
 
     boolean regenerate = forceRegeneration;
 
-    if (!Files.isRegularFile(originalJar) || !verifier.isFileValid(originalJar)) {
+    if (Files.isSymbolicLink(originalJar)) {
+      throw new IOException(
+          "Minecraft client cache jar must not be a symbolic link: " + originalJar);
+    }
+
+    if (!Files.isRegularFile(originalJar, LinkOption.NOFOLLOW_LINKS)
+        || !verifier.isFileValid(originalJar)) {
       String output = this.pack.getCacheDir() + File.separator + "minecraft.jar";
       Utils.downloadFile(
           url, originalJar.getFileName().toString(), output, originalJar.toFile(), verifier, this);

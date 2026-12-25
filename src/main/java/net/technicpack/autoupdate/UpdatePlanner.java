@@ -19,6 +19,7 @@ import net.technicpack.launchercore.install.verifiers.IFileVerifier;
 import net.technicpack.launchercore.install.verifiers.MD5FileVerifier;
 import net.technicpack.launchercore.install.verifiers.SHA256FileVerifier;
 import net.technicpack.rest.RestfulAPIException;
+import net.technicpack.utilslib.PathUtils;
 import net.technicpack.utilslib.Utils;
 import org.apache.commons.compress.compressors.CompressorStreamFactory;
 
@@ -49,7 +50,8 @@ public class UpdatePlanner {
 
     for (LauncherResource resource : version.getResources()) {
       String filename = resource.getFilename();
-      File targetFile = resolveResource(filename);
+      boolean compressed = resource.getZstdUrl() != null && !resource.getZstdUrl().isEmpty();
+      File targetFile = resolveResource(filename, compressed);
       IFileVerifier verifier = createFileVerifier(resource);
 
       if (targetFile.exists() && verifier != null && verifier.isFileValid(targetFile)) {
@@ -172,7 +174,7 @@ public class UpdatePlanner {
     return null;
   }
 
-  private File resolveResource(String filename) throws DownloadException {
+  private File resolveResource(String filename, boolean usesTempFile) throws DownloadException {
     // The update manifest names individual assets, never paths, on every platform.
     if (filename == null
         || !filename.matches("[a-zA-Z0-9_+-][a-zA-Z0-9._+-]*")
@@ -182,8 +184,17 @@ public class UpdatePlanner {
       throw new DownloadException("Invalid launcher resource filename.");
     }
 
-    Path target = fileSystem.getLauncherAssetsDirectory().resolve(filename);
-    if (Files.isSymbolicLink(target)) {
+    Path target;
+    try {
+      Path assetsDir =
+          PathUtils.checkedPath(
+              fileSystem.getRootDirectory(), fileSystem.getLauncherAssetsDirectory());
+      target = PathUtils.checkedPath(assetsDir, assetsDir.resolve(filename));
+    } catch (IOException e) {
+      throw new DownloadException("Unsafe launcher resource path: " + filename, e);
+    }
+    if (Files.isSymbolicLink(target)
+        || (usesTempFile && Files.isSymbolicLink(target.resolveSibling(filename + ".temp")))) {
       throw new DownloadException("Launcher resource is a symbolic link: " + filename);
     }
     return target.toFile();
